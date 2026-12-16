@@ -350,6 +350,7 @@ class TeraniaGeoApp {
 
     // Export
     this.el.btnOpenExport.addEventListener('click', () => this.openExportModal());
+    document.getElementById('btn-drawer-export').addEventListener('click', () => this.openExportModal());
     this.el.btnCloseExport.addEventListener('click', () => this.el.modalExport.classList.remove('active'));
     this.el.modalExport.addEventListener('click', e => { if (e.target === this.el.modalExport) this.el.modalExport.classList.remove('active'); });
     this.el.exportChoices.querySelectorAll('.export-option').forEach(b => {

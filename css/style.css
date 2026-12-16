@@ -1800,3 +1800,48 @@ header.app-header {
     right: 0.75rem;
   }
 }
+
+/* The drawer must fit the visible screen on phones: 100vh is taller than the
+   visible area in iOS Safari / Chrome, which pushed the Export button off screen */
+.drawer,
+.drawer-backdrop,
+.modal-overlay {
+  height: 100dvh;
+}
+
+.drawer-header {
+  gap: 0.6rem;
+  padding-top: calc(1.25rem + env(safe-area-inset-top));
+}
+
+.drawer-title {
+  flex: 1;
+}
+
+.drawer-export-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 34px;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: var(--border-radius-sm);
+  background: var(--color-secondary);
+  color: var(--color-primary-dark);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* Welcome screen scrolls on short phone screens instead of cutting off the
+   card (margin:auto keeps it centred when there is room) */
+#welcome-screen {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  align-items: flex-start;
+}
+
+#welcome-screen .welcome-card {
+  margin: auto;
+}
