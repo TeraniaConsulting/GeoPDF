@@ -187,10 +187,10 @@
         <h4>Basemap Style</h4>
         <div class="form-group" style="margin-bottom: 0.5rem;">
           <select id="select-basemap" class="form-input" style="padding: 0.4rem; font-size: 0.85rem;">
-            <option value="satellite">Esri World Imagery (Satellite)</option>
+            <option value="nsw">NSW Aerial (high detail, NSW only)</option>
+            <option value="satellite">Esri World Imagery (Aerial)</option>
             <option value="street">Esri World Street Map (No Key)</option>
             <option value="osm">OpenStreetMap (Standard)</option>
-            <option value="carto">Carto Positron (Light Minimal)</option>
             <option value="grid">Surveyor Offline Grid (Zero Data)</option>
           </select>
         </div>
@@ -500,6 +500,7 @@
 
   <!-- Vendor Scripts (Bundled Locally for 100% Offline Capability) -->
   <script src="assets/vendor/leaflet.js"></script>
+  <script src="js/tile-fallback.js"></script>
   <script src="assets/vendor/proj4.js"></script>
   <script src="assets/vendor/pako.min.js"></script>
   <script src="assets/vendor/pdf.min.js"></script>

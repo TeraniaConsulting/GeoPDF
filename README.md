@@ -134,6 +134,7 @@ geopdf/
 │   ├── pdf-renderer.js     # High-DPI Mozilla PDF.js rendering pipeline
 │   ├── field-tools.js      # Waypoints, measurement & coordinate inspector
 │   ├── pin-media.js        # Pin photos (IndexedDB), EXIF geotags, KMZ / ZIP export
+│   ├── tile-fallback.js    # Over-zooms the best available aerial tile when zoomed past the imagery
 │   └── app.js              # Application controller & UI management
 ├── sample/
 │   └── testdcdb_MGA56.pdf  # Verified sample GeoPDF (Lismore DCDB)

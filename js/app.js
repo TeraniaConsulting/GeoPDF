@@ -51,9 +51,9 @@ class TeraniaGeoApp {
     this._pendingMapFit = false;
     this.basemapAttribution = {
       satellite: 'Imagery © <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics',
+      nsw: 'Imagery © <a href="https://www.spatial.nsw.gov.au/" target="_blank" rel="noopener">State of NSW (Spatial Services, DCS)</a>, CC BY 4.0',
       street: 'Tiles © <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> — HERE, Garmin, © OpenStreetMap contributors',
       osm: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-      carto: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
       grid: 'Offline surveyor grid — no map data'
     };
 
@@ -346,6 +346,7 @@ class TeraniaGeoApp {
     });
 
     this.el.selectBasemap.addEventListener('change', e => {
+      this._basemapChosenByUser = true;
       this.setBasemap(e.target.value);
     });
 
@@ -746,15 +747,26 @@ class TeraniaGeoApp {
       // while the GeoPDF overlay is re-rendered sharply by PDF.js.
       const tileOptions = { maxNativeZoom: 19, maxZoom: 24 };
 
-      this.basemaps.satellite = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        tileOptions
+      // Aerial layers over-zoom the best tile available when you zoom past
+      // the imagery's real resolution (see tile-fallback.js). blankTile=false
+      // makes Esri answer 404 instead of a "Map data not yet available" tile.
+      this.basemaps.satellite = L.tileLayer.fallback(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',
+        { maxNativeZoom: 20, maxZoom: 24 }
+      );
+
+      // NSW Government aerial imagery (Spatial Services, CC BY): much sharper
+      // than Esri in NSW, down to ~7-15 cm in towns. Picked automatically for
+      // plans in NSW (see _preferBestAerial).
+      this.basemaps.nsw = L.tileLayer.fallback(
+        'https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 21, maxZoom: 24 }
       );
 
       // No-key street map fallback. Works in regions/networks where
       // openstreetmap.org is blocked or unreachable.
-      this.basemaps.street = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      this.basemaps.street = L.tileLayer.fallback(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}?blankTile=false',
         tileOptions
       );
 
@@ -764,7 +776,6 @@ class TeraniaGeoApp {
         attribution: '© OpenStreetMap contributors'
       });
 
-      this.basemaps.carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', tileOptions);
 
       this.basemaps.grid = L.gridLayer({ maxZoom: 24 }); // Offline blank grid
 
@@ -853,6 +864,44 @@ class TeraniaGeoApp {
     }
 
     this.renderWaypointsOnMap();
+    this._preferBestAerial();
+  }
+
+  /**
+   * Use NSW Government aerial imagery when the plan is in NSW and the
+   * service has a detailed tile there; otherwise stay on Esri imagery.
+   * Only switches from the default aerial, never over a choice you made.
+   */
+  async _preferBestAerial() {
+    if (this._basemapChosenByUser || !this.geoData || !this.basemaps.nsw) return;
+    if (this.activeBasemap !== 'satellite' && this.activeBasemap !== 'nsw') return;
+    const b = this.geoData.boundsLatLng;
+    const lat = b.centerLat, lon = b.centerLon;
+    // Rough NSW / ACT box first, so plans elsewhere don't make a request
+    const inBox = lat < -28.0 && lat > -37.6 && lon > 140.9 && lon < 153.7;
+    let ok = false;
+    if (inBox) {
+      const z = 19, n = 1 << z;
+      const x = Math.floor((lon + 180) / 360 * n);
+      const r = lat * Math.PI / 180;
+      const y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+      try {
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const t = setTimeout(() => ctl && ctl.abort(), 6000);
+        const res = await fetch(`https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/${z}/${y}/${x}`,
+          { mode: 'cors', signal: ctl ? ctl.signal : undefined });
+        clearTimeout(t);
+        ok = res.ok && /image/.test(res.headers.get('content-type') || '');
+      } catch (e) {
+        ok = false;
+      }
+    }
+    if (this._basemapChosenByUser) return;
+    if (ok && this.activeBasemap === 'satellite') {
+      this.setBasemap('nsw', { auto: true });
+    } else if (!ok && this.activeBasemap === 'nsw') {
+      this.setBasemap('satellite', { auto: true });
+    }
   }
 
   /**
@@ -888,9 +937,9 @@ class TeraniaGeoApp {
   _basemapLabel(name) {
     return {
       satellite: 'Esri Satellite',
+      nsw: 'NSW Aerial',
       street: 'Esri Street Map',
       osm: 'OpenStreetMap',
-      carto: 'Carto Positron',
       grid: 'Surveyor Grid'
     }[name] || name;
   }
@@ -969,9 +1018,9 @@ class TeraniaGeoApp {
 
     const fallbackOrder = {
       satellite: ['street', 'osm'],
+      nsw: ['satellite', 'street'],
       street: ['osm', 'satellite'],
       osm: ['street', 'satellite'],
-      carto: ['osm', 'street']
     };
 
     const next = (fallbackOrder[name] || []).find(candidate =>
@@ -994,6 +1043,7 @@ class TeraniaGeoApp {
    * @param {{auto?: boolean}} [opts]
    */
   setBasemap(name, opts = {}) {
+    if (!this.basemaps[name] && this.basemaps.satellite) name = 'satellite';
     if (!this.leafletMap || !this.basemaps[name]) return;
 
     // A manual selection is also a retry, so clear any earlier failure.
