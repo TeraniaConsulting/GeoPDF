@@ -664,7 +664,7 @@ header.app-header {
   bottom: 1.25rem;
   left: 1.25rem;
   right: 1.25rem;
-  max-width: 680px;
+  max-width: 760px;
   margin: 0 auto;
   background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(12px);
@@ -1231,5 +1231,572 @@ header.app-header {
     white-space: normal;
     font-size: 0.85rem;
     line-height: 1.25;
+  }
+}
+
+/* ==========================================================================
+   GPS info panel toggle, Drop Pin button, pins and photos
+   ========================================================================== */
+:root {
+  --hud-offset: 0px;
+}
+
+.hud-top-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.hud-close-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  background: var(--color-gray-bg);
+  color: var(--color-primary-dark);
+  cursor: pointer;
+}
+
+.hud-close-btn:hover {
+  border-color: var(--color-primary);
+}
+
+.telemetry-hud.active {
+  animation: hudIn 0.2s ease-out;
+}
+
+@keyframes hudIn {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.gps-pill {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Dedicated Drop Pin button */
+.drop-pin-fab {
+  position: absolute;
+  right: 1rem;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom) + var(--hud-offset));
+  z-index: 110;
+  height: 52px;
+  padding: 0 1.1rem 0 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: none;
+  border-radius: var(--border-radius-sm);
+  background: var(--color-primary);
+  color: var(--color-light);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: bottom 0.2s ease, transform 0.12s ease, background-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drop-pin-fab:hover {
+  background: var(--color-primary-light);
+}
+
+.drop-pin-fab:active {
+  transform: scale(0.96);
+}
+
+.drop-pin-fab svg {
+  color: var(--color-secondary);
+}
+
+/* Keep toasts clear of the Drop Pin button */
+.toast {
+  bottom: calc(5.5rem + env(safe-area-inset-bottom) + var(--hud-offset));
+  max-width: calc(100vw - 2rem);
+  text-align: center;
+}
+
+/* Pin markers (map and plan) */
+.pin-div-icon {
+  background: none;
+  border: none;
+}
+
+.pin-marker {
+  position: relative;
+  width: 28px;
+  height: 36px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  cursor: pointer;
+}
+
+.pin-marker svg {
+  display: block;
+}
+
+.pin-photo-badge {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--color-primary-dark);
+  border: 1.5px solid var(--color-primary-dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#plan-pins-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  overflow: hidden;
+}
+
+.plan-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-left: -14px;
+  margin-top: -35px;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+/* Drop Pin dialog */
+.pin-location-line {
+  font-size: 0.82rem;
+  color: var(--color-neutral);
+  margin-bottom: 1rem;
+}
+
+.pin-location-line.warn {
+  color: #b35c00;
+  font-weight: 600;
+}
+
+#modal-waypoint .modal-box,
+#modal-pin .modal-box,
+#modal-export .modal-box {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.photo-strip {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  margin-bottom: 0.5rem;
+}
+
+.photo-strip.empty {
+  margin-bottom: 0;
+}
+
+.photo-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--border-radius-sm);
+  overflow: hidden;
+  background: var(--color-gray-bg);
+  border: 1px solid var(--color-border);
+  padding: 0;
+  cursor: pointer;
+}
+
+.photo-strip.large .photo-thumb {
+  width: 96px;
+  height: 96px;
+}
+
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-thumb.missing::after {
+  content: 'Missing';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: var(--color-neutral);
+}
+
+.photo-thumb.busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 3px solid rgba(20, 55, 51, 0.2);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.photo-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 16px;
+  line-height: 22px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.photo-buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.photo-btn {
+  flex: 1;
+  justify-content: center;
+  color: var(--color-primary-dark);
+  border-color: var(--color-border);
+  font-size: 0.85rem;
+  padding: 0.6rem 0.5rem;
+}
+
+/* Pin details */
+.pin-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.pin-detail-head h3 {
+  margin-bottom: 0.3rem;
+  word-break: break-word;
+}
+
+.modal-x {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  color: var(--color-dark);
+  background: var(--color-gray-bg);
+  border: 1px solid var(--color-border);
+}
+
+.pin-detail-meta {
+  font-size: 0.85rem;
+  margin-bottom: 0.9rem;
+}
+
+.pin-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pin-meta-row span:first-child {
+  color: var(--color-neutral);
+  font-weight: 600;
+}
+
+.pin-meta-row span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-detail-note {
+  margin-top: 0.6rem;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+}
+
+.pin-detail-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.btn-danger-outline {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+/* Drawer list items with photo thumbnail */
+.waypoint-item {
+  display: flex;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.waypoint-thumb {
+  position: relative;
+  flex: 0 0 52px;
+  height: 52px;
+  border-radius: var(--border-radius-sm);
+  background-color: var(--pin-colour, var(--color-primary));
+  background-size: cover;
+  background-position: center;
+  color: #fff;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.waypoint-thumb-count {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 0.68rem;
+  padding: 0 0.3rem;
+  border-radius: 2px;
+}
+
+.waypoint-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.waypoint-header {
+  gap: 0.5rem;
+}
+
+.waypoint-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waypoint-note {
+  font-size: 0.8rem;
+  color: #444;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-footer {
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+
+.drawer-summary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+}
+
+#btn-open-export {
+  gap: 0.4rem;
+}
+
+/* Export dialog */
+.export-summary {
+  font-size: 0.88rem;
+  color: var(--color-neutral);
+  margin-bottom: 0.9rem;
+}
+
+.export-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  background: var(--color-gray-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  padding: 0.8rem 0.9rem;
+  margin-bottom: 0.6rem;
+  cursor: pointer;
+  color: var(--color-dark);
+}
+
+.export-option:hover {
+  border-color: var(--color-primary);
+  background: #fff;
+}
+
+.export-option.compact {
+  padding: 0.55rem 0.9rem;
+}
+
+.export-option-title {
+  display: block;
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  font-size: 0.95rem;
+}
+
+.export-option-text {
+  display: block;
+  font-size: 0.8rem;
+  color: #4a5552;
+  margin-top: 0.2rem;
+  line-height: 1.35;
+}
+
+#export-choices.busy {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.export-file {
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  background: var(--color-gray-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.8rem;
+  word-break: break-all;
+  font-size: 0.88rem;
+}
+
+.export-ready-buttons {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.export-ready-buttons .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.export-back {
+  display: block;
+  margin: 0.9rem auto 0;
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  font-family: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Full-screen photo viewer */
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  background: rgba(0, 0, 0, 0.94);
+  display: none;
+  flex-direction: column;
+}
+
+.photo-viewer.active {
+  display: flex;
+}
+
+.photo-viewer img {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+  padding-top: env(safe-area-inset-top);
+}
+
+.photo-viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
+  color: #fff;
+  font-size: 0.88rem;
+}
+
+.photo-viewer-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.photo-viewer-btn {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-family: inherit;
+  font-weight: 600;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--border-radius-sm);
+  cursor: pointer;
+}
+
+.photo-viewer-btn.danger {
+  border-color: rgba(255, 120, 120, 0.6);
+  color: #ffb3b3;
+}
+
+/* Map inspection popup */
+.inspect-popup {
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.inspect-drop-btn {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: var(--border-radius-sm);
+  background: var(--color-primary);
+  color: #fff;
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .drop-pin-fab {
+    right: 0.75rem;
+    height: 50px;
+  }
+
+  .map-floating-controls {
+    top: 0.75rem;
+    right: 0.75rem;
   }
 }

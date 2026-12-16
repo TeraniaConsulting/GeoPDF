@@ -6,6 +6,8 @@
  */
 
 class TeraniaGeoApp {
+  static MAX_PHOTOS_PER_PIN = 10;
+
   constructor() {
     // Core Engine Instances
     this.pdfRenderer = new PDFRenderer();
@@ -17,6 +19,14 @@ class TeraniaGeoApp {
     this._mapZooming = false;
     this.wakeLock = null;
     this.fieldTools = new FieldTools(this);
+    this.photoStore = new PinPhotoStore();
+    this._pendingPhotos = [];
+    this._pendingPinLoc = null;
+    this._thumbUrls = new Map();
+    this._openPinId = null;
+    this._planPins = [];
+    // GPS info panel is hidden by default; remembered once someone opens it
+    this._hudOpen = (() => { try { return localStorage.getItem('terania_geopdf_hud_open') === '1'; } catch (e) { return false; } })();
     this.geoData = null;
     this.geoTransform = null;
 
@@ -133,7 +143,11 @@ class TeraniaGeoApp {
       lblAccuracy: document.getElementById('lbl-accuracy'),
       lblSpeedBearing: document.getElementById('lbl-speed-bearing'),
       btnHudCopyCoords: document.getElementById('btn-hud-copy-coords'),
-      btnHudAddWaypoint: document.getElementById('btn-hud-add-waypoint'),
+      btnHudClose: document.getElementById('btn-hud-close'),
+      btnToggleHud: document.getElementById('btn-toggle-hud'),
+      btnDropPin: document.getElementById('btn-drop-pin'),
+      gpsPill: document.getElementById('btn-gps-pill'),
+      planPinsLayer: document.getElementById('plan-pins-layer'),
       btnHudSimulate: document.getElementById('btn-hud-simulate'),
       btnHudInfo: document.getElementById('btn-hud-info'),
 
@@ -146,8 +160,8 @@ class TeraniaGeoApp {
       sideDrawer: document.getElementById('side-drawer'),
       btnCloseDrawer: document.getElementById('btn-close-drawer'),
       waypointsContainer: document.getElementById('waypoints-list-container'),
-      btnExportGeoJson: document.getElementById('btn-export-geojson'),
-      btnExportCsv: document.getElementById('btn-export-csv'),
+      btnOpenExport: document.getElementById('btn-open-export'),
+      lblPinSummary: document.getElementById('lbl-pin-summary'),
 
       modalWaypoint: document.getElementById('modal-waypoint'),
       formWaypoint: document.getElementById('form-waypoint'),
@@ -155,6 +169,39 @@ class TeraniaGeoApp {
       selectWpCategory: document.getElementById('select-wp-category'),
       inputWpNotes: document.getElementById('input-wp-notes'),
       btnCancelWaypoint: document.getElementById('btn-cancel-waypoint'),
+      lblPinLocation: document.getElementById('lbl-pin-location'),
+      wpPhotoStrip: document.getElementById('wp-photo-strip'),
+      btnWpTakePhoto: document.getElementById('btn-wp-take-photo'),
+      btnWpChoosePhoto: document.getElementById('btn-wp-choose-photo'),
+      inputPhotoCamera: document.getElementById('input-photo-camera'),
+      inputPhotoGallery: document.getElementById('input-photo-gallery'),
+
+      modalPin: document.getElementById('modal-pin'),
+      pinDetailName: document.getElementById('pin-detail-name'),
+      pinDetailCat: document.getElementById('pin-detail-cat'),
+      pinDetailMeta: document.getElementById('pin-detail-meta'),
+      pinDetailPhotos: document.getElementById('pin-detail-photos'),
+      btnClosePin: document.getElementById('btn-close-pin'),
+      btnPinTakePhoto: document.getElementById('btn-pin-take-photo'),
+      btnPinChoosePhoto: document.getElementById('btn-pin-choose-photo'),
+      btnPinDelete: document.getElementById('btn-pin-delete'),
+      btnPinZoom: document.getElementById('btn-pin-zoom'),
+
+      modalExport: document.getElementById('modal-export'),
+      btnCloseExport: document.getElementById('btn-close-export'),
+      lblExportSummary: document.getElementById('lbl-export-summary'),
+      exportChoices: document.getElementById('export-choices'),
+      exportReady: document.getElementById('export-ready'),
+      lblExportFile: document.getElementById('lbl-export-file'),
+      btnExportShare: document.getElementById('btn-export-share'),
+      btnExportDownload: document.getElementById('btn-export-download'),
+      btnExportBack: document.getElementById('btn-export-back'),
+
+      photoViewer: document.getElementById('photo-viewer'),
+      photoViewerImg: document.getElementById('photo-viewer-img'),
+      photoViewerCaption: document.getElementById('photo-viewer-caption'),
+      btnPhotoDelete: document.getElementById('btn-photo-delete'),
+      btnPhotoClose: document.getElementById('btn-photo-close'),
 
       modalSiteCode: document.getElementById('modal-site-code'),
       formModalSiteCode: document.getElementById('form-modal-site-code'),
@@ -274,7 +321,43 @@ class TeraniaGeoApp {
 
     // HUD Actions
     this.el.btnHudCopyCoords.addEventListener('click', () => this.copyCoordinates());
-    this.el.btnHudAddWaypoint.addEventListener('click', () => this.openAddWaypointModal());
+    this.el.btnHudClose.addEventListener('click', () => this.setHudOpen(false));
+    this.el.btnToggleHud.addEventListener('click', () => this.toggleHud());
+    if (this.el.gpsPill) {
+      this.el.gpsPill.style.cursor = 'pointer';
+      this.el.gpsPill.addEventListener('click', () => this.toggleHud());
+    }
+
+    // Drop Pin + photos
+    this.el.btnDropPin.addEventListener('click', () => this.openAddWaypointModal());
+    this.el.btnWpTakePhoto.addEventListener('click', () => this.pickPhoto('new', 'camera'));
+    this.el.btnWpChoosePhoto.addEventListener('click', () => this.pickPhoto('new', 'gallery'));
+    this.el.btnPinTakePhoto.addEventListener('click', () => this._openPinId && this.pickPhoto(this._openPinId, 'camera'));
+    this.el.btnPinChoosePhoto.addEventListener('click', () => this._openPinId && this.pickPhoto(this._openPinId, 'gallery'));
+    this.el.inputPhotoCamera.addEventListener('change', e => this.handlePhotoFiles(e.target.files));
+    this.el.inputPhotoGallery.addEventListener('change', e => this.handlePhotoFiles(e.target.files));
+
+    // Pin details
+    this.el.btnClosePin.addEventListener('click', () => this.closePinDetails());
+    this.el.btnPinDelete.addEventListener('click', () => this._openPinId && this.deleteWaypoint(this._openPinId));
+    this.el.btnPinZoom.addEventListener('click', () => this._openPinId && this.panToWaypoint(this._openPinId));
+    this.el.modalPin.addEventListener('click', e => { if (e.target === this.el.modalPin) this.closePinDetails(); });
+
+    // Photo viewer
+    this.el.btnPhotoClose.addEventListener('click', () => this.closePhotoViewer());
+    this.el.btnPhotoDelete.addEventListener('click', () => this.deleteViewerPhoto());
+    this.el.photoViewerImg.addEventListener('click', () => this.closePhotoViewer());
+
+    // Export
+    this.el.btnOpenExport.addEventListener('click', () => this.openExportModal());
+    this.el.btnCloseExport.addEventListener('click', () => this.el.modalExport.classList.remove('active'));
+    this.el.modalExport.addEventListener('click', e => { if (e.target === this.el.modalExport) this.el.modalExport.classList.remove('active'); });
+    this.el.exportChoices.querySelectorAll('.export-option').forEach(b => {
+      b.addEventListener('click', () => this.buildExport(b.dataset.format));
+    });
+    this.el.btnExportShare.addEventListener('click', () => this.shareExport());
+    this.el.btnExportDownload.addEventListener('click', () => this.downloadExport());
+    this.el.btnExportBack.addEventListener('click', () => this.openExportModal());
     this.el.btnHudSimulate.addEventListener('click', () => this.toggleSimulation());
     this.el.btnHudInfo.addEventListener('click', () => this.openInfoModal());
 
@@ -282,8 +365,6 @@ class TeraniaGeoApp {
     this.el.btnToggleDrawer.addEventListener('click', () => this.openDrawer());
     this.el.btnCloseDrawer.addEventListener('click', () => this.closeDrawer());
     this.el.drawerBackdrop.addEventListener('click', () => this.closeDrawer());
-    this.el.btnExportGeoJson.addEventListener('click', () => this.fieldTools.exportGeoJSON());
-    this.el.btnExportCsv.addEventListener('click', () => this.fieldTools.exportCSV());
 
     // Waypoint Modal
     this.el.formWaypoint.addEventListener('submit', () => this.saveWaypoint());
@@ -300,6 +381,7 @@ class TeraniaGeoApp {
     window.addEventListener('resize', () => {
       if (this.leafletMap) this.leafletMap.invalidateSize();
       this._schedulePlanDetailRender();
+      this._updateHudOffset();
     });
 
     // Retry tile providers when connectivity returns.
@@ -574,13 +656,15 @@ class TeraniaGeoApp {
     this.el.welcomeScreen.style.display = 'none';
     this.el.modeToggleGroup.style.display = 'flex';
     this.el.mapFloatingControls.style.display = 'flex';
-    this.el.telemetryHud.classList.add('active');
+    this.el.btnDropPin.style.display = 'flex';
+    this._applyHudState();
 
     // 5. Initialize or Update Leaflet Map
     this._initLeafletMap(renderRes);
 
     // 6. Initialize Plan Sheet Canvas View
     this._initPlanSheet(renderRes.canvas);
+    this.renderPlanPins();
 
     this.showToast(`GeoPDF loaded: ${this.geoTransform.crsName}`);
 
@@ -946,6 +1030,7 @@ class TeraniaGeoApp {
    */
   _updatePlanTransform() {
     this.el.planCanvasWrapper.style.transform = `translate3d(${this.planPanX}px, ${this.planPanY}px, 0) scale(${this.planScale})`;
+    this._positionPlanPins();
     this._schedulePlanDetailRender();
   }
 
@@ -1475,60 +1560,313 @@ class TeraniaGeoApp {
     }
 
     if (this.leafletMap && this.viewMode === 'map') {
-      L.popup()
-        .setLatLng(latlng)
-        .setContent(`<div style="font-family: inherit; font-size: 0.85rem; line-height: 1.4;"><strong>Inspection Point</strong><br>${msg.replace(/\n/g, '<br>')}</div>`)
-        .openOn(this.leafletMap);
+      const div = document.createElement('div');
+      div.className = 'inspect-popup';
+      div.innerHTML = `<strong>Inspection Point</strong><br>${TeraniaGeoApp.esc(msg).replace(/\n/g, '<br>')}
+        <button type="button" class="inspect-drop-btn">Drop pin here</button>`;
+      const popup = L.popup().setLatLng(latlng).setContent(div);
+      div.querySelector('.inspect-drop-btn').addEventListener('click', () => {
+        this.leafletMap.closePopup(popup);
+        this.openAddWaypointModal(latlng);
+      });
+      popup.openOn(this.leafletMap);
     } else {
       this.showToast(msg);
     }
   }
 
+  /* ======================================================================
+   * Field pins: drop, photos, map / plan markers, details, export
+   * ====================================================================== */
+
+  static esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /** Where a new pin goes: an explicit point, else your GPS position, else the screen centre */
+  _resolvePinLocation(at) {
+    if (at) {
+      return { lat: at.lat, lon: at.lng !== undefined ? at.lng : at.lon, accuracy: null, altitude: null, source: 'tap' };
+    }
+    if (this.currentPosition) {
+      // The smoothed position averages out jitter while standing still
+      const s = this.navState && this.navState.lat !== null ? this.navState : this.currentPosition;
+      return {
+        lat: s.lat,
+        lon: s.lon,
+        accuracy: this.currentPosition.accuracy,
+        altitude: this.currentPosition.altitude,
+        source: 'gps'
+      };
+    }
+    const c = this._screenCentreLatLon();
+    return c ? { lat: c.lat, lon: c.lon, accuracy: null, altitude: null, source: 'centre' } : null;
+  }
+
+  _screenCentreLatLon() {
+    if (this.viewMode === 'map' && this.leafletMap) {
+      const c = this.leafletMap.getCenter();
+      return { lat: c.lat, lon: c.lng };
+    }
+    if (this.viewMode === 'plan' && this.geoTransform) {
+      const container = this.el.planContainer;
+      const renderScale = this.pdfRenderer.scale || 2.0;
+      const x = (container.clientWidth / 2 - this.planPanX) / this.planScale / renderScale;
+      const y = (container.clientHeight / 2 - this.planPanY) / this.planScale / renderScale;
+      return this.geoTransform.canvasToGps(x, y);
+    }
+    return null;
+  }
+
   /**
-   * Open Add Waypoint Modal
+   * Open the Drop Pin dialog
+   * @param {L.LatLng|{lat,lon}} [at] drop at this point instead of the GPS position
    */
-  openAddWaypointModal() {
-    if (!this.currentPosition) {
-      this.showToast('No GPS position locked yet');
+  openAddWaypointModal(at = null) {
+    const loc = this._resolvePinLocation(at);
+    if (!loc) {
+      this.showToast('Load a plan or wait for a GPS fix to drop a pin');
       return;
     }
+    this._pendingPinLoc = loc;
+    this._discardPendingPhotos();
+
+    const text = {
+      gps: `At your GPS location${typeof loc.accuracy === 'number' ? ` (&plusmn; ${loc.accuracy.toFixed(1)} m)` : ''}`,
+      tap: 'At the point you tapped',
+      centre: 'No GPS fix yet: the pin goes at the centre of the screen'
+    }[loc.source];
+    this.el.lblPinLocation.innerHTML = text;
+    this.el.lblPinLocation.classList.toggle('warn', loc.source === 'centre');
+
     this.el.inputWpName.value = `Point ${this.fieldTools.waypoints.length + 1}`;
     this.el.inputWpNotes.value = '';
+    this._renderPendingPhotos();
     this.el.modalWaypoint.classList.add('active');
   }
 
   closeWaypointModal() {
     this.el.modalWaypoint.classList.remove('active');
+    this._discardPendingPhotos();
   }
 
-  saveWaypoint() {
-    if (!this.currentPosition) return;
-    const name = this.el.inputWpName.value.trim() || 'Waypoint';
+  _discardPendingPhotos() {
+    (this._pendingPhotos || []).forEach(p => p.url && URL.revokeObjectURL(p.url));
+    this._pendingPhotos = [];
+  }
+
+  async saveWaypoint() {
+    const loc = this._pendingPinLoc;
+    if (!loc) return;
+    if (this._photoBusy) {
+      this.showToast('Still processing a photo, one moment...');
+      return;
+    }
+    const name = this.el.inputWpName.value.trim() || 'Pin';
     const cat = this.el.selectWpCategory.value;
     const note = this.el.inputWpNotes.value.trim();
 
     let easting = null, northing = null;
     if (this.geoTransform) {
-      const g = this.geoTransform.toGrid(this.currentPosition.lat, this.currentPosition.lon);
+      const g = this.geoTransform.toGrid(loc.lat, loc.lon);
       easting = g.easting;
       northing = g.northing;
     }
 
-    this.fieldTools.addWaypoint({
+    const wp = this.fieldTools.addWaypoint({
       name,
       category: cat,
       note,
-      lat: this.currentPosition.lat,
-      lon: this.currentPosition.lon,
+      lat: loc.lat,
+      lon: loc.lon,
       easting,
       northing,
-      altitude: this.currentPosition.altitude
+      altitude: typeof loc.altitude === 'number' ? loc.altitude : null,
+      accuracy: typeof loc.accuracy === 'number' ? loc.accuracy : null,
+      source: loc.source,
+      photos: []
     });
 
-    this.closeWaypointModal();
+    const pending = this._pendingPhotos || [];
+    this._pendingPhotos = [];
+    this.el.modalWaypoint.classList.remove('active');
+    this._pendingPinLoc = null;
+
+    let saved = 0;
+    for (const p of pending) {
+      try {
+        await this._storePhoto(wp.id, p.data);
+        saved++;
+      } catch (e) {
+        console.warn('Photo could not be saved', e);
+      }
+      URL.revokeObjectURL(p.url);
+    }
+
+    this._refreshPins();
+    if (pending.length && saved < pending.length) {
+      this.showToast(`Pin "${name}" saved, but ${pending.length - saved} photo(s) could not be stored (device storage full?)`);
+    } else {
+      this.showToast(`Pin "${name}" saved${saved ? ` with ${saved} photo${saved > 1 ? 's' : ''}` : ''}`);
+    }
+  }
+
+  /** Save a processed photo to IndexedDB and link it to a pin */
+  async _storePhoto(wpId, data) {
+    const id = 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    await this.photoStore.put({
+      id,
+      wpId,
+      blob: data.blob,
+      thumb: data.thumb,
+      width: data.width,
+      height: data.height,
+      takenAt: data.takenAt,
+      originalName: data.originalName
+    });
+    const wp = this.fieldTools.getWaypoint(wpId);
+    if (wp) this.fieldTools.updateWaypoint(wpId, { photos: [...(wp.photos || []), id] });
+    this._requestPersistentStorage();
+    return id;
+  }
+
+  /** Ask the browser not to clear stored photos when space runs low (best effort) */
+  _requestPersistentStorage() {
+    if (this._persistAsked) return;
+    this._persistAsked = true;
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } catch (e) { /* ignore */ }
+  }
+
+  /** Open the camera or the gallery for the new pin ('new') or an existing pin (its id) */
+  pickPhoto(target, source) {
+    if (!this.photoStore.supported) {
+      this.showToast('Photos are not supported in this browser');
+      return;
+    }
+    const wp = target === 'new' ? null : this.fieldTools.getWaypoint(target);
+    const count = target === 'new' ? (this._pendingPhotos || []).length : ((wp && wp.photos) || []).length;
+    if (count >= TeraniaGeoApp.MAX_PHOTOS_PER_PIN) {
+      this.showToast(`Up to ${TeraniaGeoApp.MAX_PHOTOS_PER_PIN} photos per pin`);
+      return;
+    }
+    this._photoTarget = target;
+    const input = source === 'camera' ? this.el.inputPhotoCamera : this.el.inputPhotoGallery;
+    input.value = '';
+    input.click();
+  }
+
+  async handlePhotoFiles(fileList) {
+    const files = Array.from(fileList || []).filter(f => /^image\//.test(f.type) || !f.type);
+    if (!files.length) return;
+    const target = this._photoTarget;
+    this._photoBusy = true;
+    this._setPhotoBusyUi(target, true);
+
+    let added = 0, failed = 0;
+    for (const file of files) {
+      const wp = target === 'new' ? null : this.fieldTools.getWaypoint(target);
+      const count = target === 'new' ? this._pendingPhotos.length : ((wp && wp.photos) || []).length;
+      if (count >= TeraniaGeoApp.MAX_PHOTOS_PER_PIN) {
+        this.showToast(`Up to ${TeraniaGeoApp.MAX_PHOTOS_PER_PIN} photos per pin`);
+        break;
+      }
+      try {
+        const data = await PinPhotoProcessor.process(file);
+        if (target === 'new') {
+          // Dialog may have been cancelled while processing
+          if (!this.el.modalWaypoint.classList.contains('active')) break;
+          this._pendingPhotos.push({ data, url: URL.createObjectURL(data.thumb) });
+        } else {
+          await this._storePhoto(target, data);
+        }
+        added++;
+      } catch (e) {
+        console.warn('Photo failed', e);
+        failed++;
+      }
+    }
+
+    this._photoBusy = false;
+    this._setPhotoBusyUi(target, false);
+    if (target === 'new') {
+      this._renderPendingPhotos();
+    } else {
+      this._refreshPins();
+      if (this._openPinId === target) this.openPinDetails(target);
+    }
+    if (failed) this.showToast(`${failed} photo(s) could not be read`);
+    else if (added && target !== 'new') this.showToast(`Photo added to pin`);
+  }
+
+  _setPhotoBusyUi(target, busy) {
+    const strip = target === 'new' ? this.el.wpPhotoStrip : this.el.pinDetailPhotos;
+    if (!strip) return;
+    const existing = strip.querySelector('.photo-thumb.busy');
+    if (busy && !existing) {
+      const d = document.createElement('div');
+      d.className = 'photo-thumb busy';
+      d.innerHTML = '<span class="spinner"></span>';
+      strip.appendChild(d);
+    } else if (!busy && existing) {
+      existing.remove();
+    }
+  }
+
+  _renderPendingPhotos() {
+    const strip = this.el.wpPhotoStrip;
+    strip.innerHTML = '';
+    this._pendingPhotos.forEach((p, i) => {
+      const d = document.createElement('div');
+      d.className = 'photo-thumb';
+      d.innerHTML = `<img src="${p.url}" alt="Photo ${i + 1}"><button type="button" class="photo-remove" aria-label="Remove photo">&times;</button>`;
+      d.querySelector('.photo-remove').addEventListener('click', () => {
+        URL.revokeObjectURL(p.url);
+        this._pendingPhotos.splice(this._pendingPhotos.indexOf(p), 1);
+        this._renderPendingPhotos();
+      });
+      strip.appendChild(d);
+    });
+    strip.classList.toggle('empty', this._pendingPhotos.length === 0);
+  }
+
+  /** Thumbnail object URL for a stored photo (cached) */
+  async _thumbUrl(photoId) {
+    if (this._thumbUrls.has(photoId)) return this._thumbUrls.get(photoId);
+    const rec = await this.photoStore.get(photoId);
+    if (!rec) return null;
+    const url = URL.createObjectURL(rec.thumb || rec.blob);
+    this._thumbUrls.set(photoId, url);
+    return url;
+  }
+
+  _forgetThumb(photoId) {
+    const url = this._thumbUrls.get(photoId);
+    if (url) URL.revokeObjectURL(url);
+    this._thumbUrls.delete(photoId);
+  }
+
+  /** Redraw pins everywhere after a change */
+  _refreshPins() {
     this.renderWaypointsOnMap();
+    this.renderPlanPins();
     this.updateDrawerWaypoints();
-    this.showToast(`Waypoint "${name}" saved!`);
+  }
+
+  _pinIconHtml(w) {
+    const colour = PinCategoryColour(w.category).hex;
+    const n = (w.photos || []).length;
+    return `
+      <div class="pin-marker" style="--pin-colour: ${colour}">
+        <svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true">
+          <path d="M14 1C7 1 1.5 6.4 1.5 13.3 1.5 22.5 14 35 14 35s12.5-12.5 12.5-21.7C26.5 6.4 21 1 14 1z" fill="var(--pin-colour)" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="14" cy="13" r="4.6" fill="#ffffff"/>
+        </svg>
+        ${n ? `<span class="pin-photo-badge" title="${n} photo${n > 1 ? 's' : ''}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span>` : ''}
+      </div>`;
   }
 
   renderWaypointsOnMap() {
@@ -1540,26 +1878,54 @@ class TeraniaGeoApp {
     this.waypointLayerGroup.clearLayers();
 
     this.fieldTools.waypoints.forEach(w => {
-      const marker = L.circleMarker([w.lat, w.lon], {
-        radius: 7,
-        color: '#ffffff',
-        weight: 2,
-        fillColor: '#d93838',
-        fillOpacity: 0.95
+      const marker = L.marker([w.lat, w.lon], {
+        icon: L.divIcon({
+          className: 'pin-div-icon',
+          html: this._pinIconHtml(w),
+          iconSize: [28, 36],
+          iconAnchor: [14, 35]
+        }),
+        title: w.name,
+        zIndexOffset: 500
       });
-
-      marker.bindPopup(`
-        <div style="font-family: inherit; font-size: 0.85rem;">
-          <strong>${w.name}</strong> [${w.category}]<br>
-          Lat: ${w.lat.toFixed(6)}, Lon: ${w.lon.toFixed(6)}<br>
-          ${w.easting ? `E: ${w.easting.toFixed(2)} | N: ${w.northing.toFixed(2)}<br>` : ''}
-          ${w.note ? `<em>${w.note}</em><br>` : ''}
-          <small>${new Date(w.timestamp).toLocaleString()}</small>
-        </div>
-      `);
-
+      marker.on('click', () => this.openPinDetails(w.id));
       this.waypointLayerGroup.addLayer(marker);
     });
+  }
+
+  /** Pins on the plan sheet: kept outside the zoomed wrapper so they stay the same size */
+  renderPlanPins() {
+    const layer = this.el.planPinsLayer;
+    if (!layer) return;
+    layer.innerHTML = '';
+    this._planPins = [];
+    if (!this.geoTransform) return;
+    const renderScale = this.pdfRenderer.scale || 2.0;
+
+    this.fieldTools.waypoints.forEach(w => {
+      const pt = this.geoTransform.gpsToCanvas(w.lat, w.lon);
+      if (!pt) return;
+      const el = document.createElement('div');
+      el.className = 'plan-pin';
+      el.title = w.name;
+      el.innerHTML = this._pinIconHtml(w);
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!this._panMoved) this.openPinDetails(w.id);
+      });
+      layer.appendChild(el);
+      this._planPins.push({ el, x: pt.x * renderScale, y: pt.y * renderScale });
+    });
+    this._positionPlanPins();
+  }
+
+  _positionPlanPins() {
+    if (!this._planPins) return;
+    for (const p of this._planPins) {
+      const px = this.planPanX + p.x * this.planScale;
+      const py = this.planPanY + p.y * this.planScale;
+      p.el.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+    }
   }
 
   openDrawer() {
@@ -1575,48 +1941,307 @@ class TeraniaGeoApp {
 
   updateDrawerWaypoints() {
     const wps = this.fieldTools.waypoints;
+    const photoCount = wps.reduce((s, w) => s + ((w.photos && w.photos.length) || 0), 0);
+    this.el.lblPinSummary.textContent = wps.length
+      ? `${wps.length} pin${wps.length > 1 ? 's' : ''}${photoCount ? `, ${photoCount} photo${photoCount > 1 ? 's' : ''}` : ''}`
+      : 'No pins yet';
+
     if (wps.length === 0) {
-      this.el.waypointsContainer.innerHTML = '<p style="color: var(--color-neutral); font-size: 0.9rem; text-align: center; margin-top: 2rem;">No waypoints recorded yet. Tap "Drop Pin" to save a site feature or inspection mark.</p>';
+      this.el.waypointsContainer.innerHTML = '<p style="color: var(--color-neutral); font-size: 0.9rem; text-align: center; margin-top: 2rem;">No pins recorded yet. Tap "Drop Pin" to save a site feature or inspection mark.</p>';
       return;
     }
 
+    const esc = TeraniaGeoApp.esc;
     let html = '';
-    wps.forEach(w => {
+    wps.forEach((w, i) => {
+      const n = (w.photos || []).length;
       html += `
-        <div class="waypoint-item">
-          <div class="waypoint-header">
-            <span class="waypoint-name">${w.name}</span>
-            <span class="waypoint-cat">${w.category}</span>
+        <button type="button" class="waypoint-item" data-wp="${esc(w.id)}">
+          <div class="waypoint-thumb" data-photo="${n ? esc(w.photos[0]) : ''}" style="--pin-colour: ${PinCategoryColour(w.category).hex}">
+            ${n ? '' : `<span>${i + 1}</span>`}
+            ${n > 1 ? `<span class="waypoint-thumb-count">${n}</span>` : ''}
           </div>
-          <div class="waypoint-coords">
-            ${w.lat.toFixed(6)}°, ${w.lon.toFixed(6)}°
-            ${w.easting ? `&bull; E ${Math.round(w.easting)} N ${Math.round(w.northing)}` : ''}
+          <div class="waypoint-body">
+            <div class="waypoint-header">
+              <span class="waypoint-name">${esc(w.name)}</span>
+              <span class="waypoint-cat">${esc(w.category)}</span>
+            </div>
+            <div class="waypoint-coords">
+              ${typeof w.easting === 'number' ? `E ${w.easting.toFixed(1)} N ${w.northing.toFixed(1)}` : `${w.lat.toFixed(6)}°, ${w.lon.toFixed(6)}°`}
+            </div>
+            ${w.note ? `<div class="waypoint-note">${esc(w.note)}</div>` : ''}
           </div>
-          ${w.note ? `<p style="font-size: 0.8rem; color: #444; margin-bottom: 0.4rem;">${w.note}</p>` : ''}
-          <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
-            <button class="btn btn-outline" style="padding: 0.2rem 0.6rem; font-size: 0.72rem; color: var(--color-dark); border-color: var(--color-border);" onclick="window.appInstance.panToWaypoint('${w.id}')">Zoom</button>
-            <button class="btn btn-outline" style="padding: 0.2rem 0.6rem; font-size: 0.72rem; color: var(--color-danger); border-color: var(--color-danger);" onclick="window.appInstance.deleteWaypoint('${w.id}')">Delete</button>
-          </div>
-        </div>
+        </button>
       `;
     });
 
     this.el.waypointsContainer.innerHTML = html;
+    this.el.waypointsContainer.querySelectorAll('.waypoint-item').forEach(item => {
+      item.addEventListener('click', () => this.openPinDetails(item.dataset.wp));
+    });
+    // Fill thumbnails asynchronously
+    this.el.waypointsContainer.querySelectorAll('.waypoint-thumb[data-photo]').forEach(async t => {
+      if (!t.dataset.photo) return;
+      const url = await this._thumbUrl(t.dataset.photo).catch(() => null);
+      if (url) t.style.backgroundImage = `url("${url}")`;
+    });
+  }
+
+  /** Pin details: notes, coordinates and photos, with add / delete */
+  async openPinDetails(id) {
+    const w = this.fieldTools.getWaypoint(id);
+    if (!w) return;
+    this._openPinId = id;
+    const esc = TeraniaGeoApp.esc;
+
+    this.el.pinDetailName.textContent = w.name;
+    this.el.pinDetailCat.textContent = w.category;
+    const when = new Date(w.timestamp);
+    const rows = [
+      ['Lat / Lon', `${w.lat.toFixed(7)}, ${w.lon.toFixed(7)}`],
+      typeof w.easting === 'number' ? ['E / N', `${w.easting.toFixed(2)} / ${w.northing.toFixed(2)}`] : null,
+      typeof w.accuracy === 'number' ? ['GPS accuracy', `± ${w.accuracy.toFixed(1)} m`] : (w.source === 'tap' ? ['Position', 'Placed by tapping the map'] : (w.source === 'centre' ? ['Position', 'Placed at screen centre (no GPS)'] : null)),
+      ['Recorded', isNaN(when) ? w.timestamp : when.toLocaleString('en-AU')]
+    ].filter(Boolean);
+    this.el.pinDetailMeta.innerHTML =
+      rows.map(([k, v]) => `<div class="pin-meta-row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('') +
+      (w.note ? `<p class="pin-detail-note">${esc(w.note)}</p>` : '');
+
+    const strip = this.el.pinDetailPhotos;
+    strip.innerHTML = '';
+    const photos = w.photos || [];
+    strip.classList.toggle('empty', photos.length === 0);
+    for (const pid of photos) {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'photo-thumb';
+      d.addEventListener('click', () => this.openPhotoViewer(pid, id));
+      strip.appendChild(d);
+      this._thumbUrl(pid).then(url => {
+        if (url) d.innerHTML = `<img src="${url}" alt="Pin photo">`;
+        else d.classList.add('missing');
+      }).catch(() => d.classList.add('missing'));
+    }
+
+    this.el.modalPin.classList.add('active');
+  }
+
+  closePinDetails() {
+    this.el.modalPin.classList.remove('active');
+    this._openPinId = null;
+  }
+
+  async openPhotoViewer(photoId, wpId) {
+    const rec = await this.photoStore.get(photoId).catch(() => null);
+    if (!rec) {
+      this.showToast('Photo not found on this device');
+      return;
+    }
+    if (this._viewerUrl) URL.revokeObjectURL(this._viewerUrl);
+    this._viewerUrl = URL.createObjectURL(rec.blob);
+    this._viewerPhoto = { photoId, wpId };
+    const w = this.fieldTools.getWaypoint(wpId);
+    const idx = w ? (w.photos || []).indexOf(photoId) + 1 : 1;
+    this.el.photoViewerImg.src = this._viewerUrl;
+    this.el.photoViewerCaption.textContent = `${w ? w.name : 'Pin'} · photo ${idx} of ${w ? w.photos.length : 1}`;
+    this.el.photoViewer.classList.add('active');
+  }
+
+  closePhotoViewer() {
+    this.el.photoViewer.classList.remove('active');
+    this.el.photoViewerImg.removeAttribute('src');
+    if (this._viewerUrl) URL.revokeObjectURL(this._viewerUrl);
+    this._viewerUrl = null;
+    this._viewerPhoto = null;
+  }
+
+  async deleteViewerPhoto() {
+    if (!this._viewerPhoto) return;
+    const { photoId, wpId } = this._viewerPhoto;
+    if (!window.confirm('Delete this photo? This cannot be undone.')) return;
+    const w = this.fieldTools.getWaypoint(wpId);
+    if (w) this.fieldTools.updateWaypoint(wpId, { photos: (w.photos || []).filter(p => p !== photoId) });
+    await this.photoStore.delete(photoId).catch(() => {});
+    this._forgetThumb(photoId);
+    this.closePhotoViewer();
+    this._refreshPins();
+    if (this._openPinId === wpId) this.openPinDetails(wpId);
   }
 
   panToWaypoint(id) {
-    const wp = this.fieldTools.waypoints.find(w => w.id === id);
+    const wp = this.fieldTools.getWaypoint(id);
     if (!wp) return;
     this.closeDrawer();
+    this.closePinDetails();
+    // Otherwise Follow Me would pull the view straight back to you
+    this.setFollowMe(false);
     if (this.viewMode === 'map' && this.leafletMap) {
-      this.leafletMap.setView([wp.lat, wp.lon], 19, { animate: true });
+      this.leafletMap.setView([wp.lat, wp.lon], Math.max(this.leafletMap.getZoom(), 19), { animate: true });
+    } else if (this.viewMode === 'plan' && this.geoTransform) {
+      const pt = this.geoTransform.gpsToCanvas(wp.lat, wp.lon);
+      if (pt) {
+        const renderScale = this.pdfRenderer.scale || 2.0;
+        const container = this.el.planContainer;
+        this.planPanX = container.clientWidth / 2 - pt.x * renderScale * this.planScale;
+        this.planPanY = container.clientHeight / 2 - pt.y * renderScale * this.planScale;
+        this._updatePlanTransform();
+      }
     }
   }
 
-  deleteWaypoint(id) {
+  async deleteWaypoint(id) {
+    const w = this.fieldTools.getWaypoint(id);
+    if (!w) return;
+    const n = (w.photos || []).length;
+    if (!window.confirm(`Delete pin "${w.name}"${n ? ` and its ${n} photo${n > 1 ? 's' : ''}` : ''}? This cannot be undone.`)) return;
+    (w.photos || []).forEach(p => this._forgetThumb(p));
     this.fieldTools.removeWaypoint(id);
-    this.renderWaypointsOnMap();
-    this.updateDrawerWaypoints();
+    this.photoStore.deleteForPin(id).catch(() => {});
+    this.closePinDetails();
+    this._refreshPins();
+  }
+
+  /* ---------------- Export ---------------- */
+
+  _exportBaseName() {
+    const raw = this.currentSiteCode || (this.geoData && this.geoData.name) || 'Terania';
+    const base = String(raw).replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Terania';
+    const d = new Date();
+    const p = n => String(n).padStart(2, '0');
+    return `${base}_pins_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  _exporter() {
+    return new PinExporter(this.photoStore, {
+      title: this.currentSiteCode || (this.geoData && this.geoData.name) || 'Terania field pins',
+      crsName: this.geoTransform ? this.geoTransform.crsName : null,
+      gridLabel: this.geoTransform ? this.geoTransform.crsName : 'Grid'
+    });
+  }
+
+  async openExportModal() {
+    const wps = this.fieldTools.waypoints;
+    if (!wps.length) {
+      this.showToast('No pins to export yet');
+      return;
+    }
+    this._exportFile = null;
+    this.el.exportChoices.style.display = '';
+    this.el.exportReady.style.display = 'none';
+    const photos = wps.reduce((s, w) => s + ((w.photos && w.photos.length) || 0), 0);
+    const base = `${wps.length} pin${wps.length > 1 ? 's' : ''}, ${photos} photo${photos === 1 ? '' : 's'}`;
+    this.el.lblExportSummary.textContent = base;
+    this.el.modalExport.classList.add('active');
+    if (photos) {
+      const bytes = await this.photoStore.totalBytes().catch(() => 0);
+      // Thumbnails are not exported; full-size is roughly 90% of the total
+      if (bytes) this.el.lblExportSummary.textContent = `${base} (about ${(bytes * 0.9 / 1048576).toFixed(1)} MB)`;
+    }
+  }
+
+  async buildExport(format) {
+    if (this._exportBusy) return;
+    this._exportBusy = true;
+    const wps = this.fieldTools.waypoints.slice();
+    const exporter = this._exporter();
+    const name = this._exportBaseName();
+    const progress = (done, total) => {
+      this.el.lblExportSummary.textContent = `Preparing photos ${done} of ${total}...`;
+    };
+    this.el.lblExportSummary.textContent = 'Preparing export...';
+    this.el.exportChoices.classList.add('busy');
+
+    try {
+      let blob, fileName, type;
+      if (format === 'kmz') {
+        blob = await exporter.buildKmz(wps, progress);
+        fileName = `${name}.kmz`;
+        type = 'application/vnd.google-earth.kmz';
+      } else if (format === 'zip') {
+        blob = await exporter.buildZip(wps, progress);
+        fileName = `${name}.zip`;
+        type = 'application/zip';
+      } else {
+        blob = new Blob([exporter.buildCsv(wps, null)], { type: 'text/csv;charset=utf-8' });
+        fileName = `${name}.csv`;
+        type = 'text/csv';
+      }
+      this._exportFile = { blob, fileName, type };
+
+      const mb = blob.size / 1048576;
+      this.el.lblExportFile.textContent = `${fileName} · ${mb >= 0.1 ? mb.toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB'}`;
+      this.el.lblExportSummary.textContent = 'Ready. Share it (email, Teams, Files, AirDrop) or download it.';
+      // Share sheet only where the browser accepts this file type (iOS does; Android Chrome only shares some types)
+      let canShare = false;
+      try {
+        const f = new File([blob], fileName, { type });
+        canShare = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [f] }));
+      } catch (e) { canShare = false; }
+      this.el.btnExportShare.style.display = canShare ? '' : 'none';
+      this.el.exportChoices.style.display = 'none';
+      this.el.exportReady.style.display = '';
+    } catch (e) {
+      console.error(e);
+      this.el.lblExportSummary.textContent = 'Export failed: ' + (e.message || e);
+    } finally {
+      this._exportBusy = false;
+      this.el.exportChoices.classList.remove('busy');
+    }
+  }
+
+  async shareExport() {
+    const f = this._exportFile;
+    if (!f) return;
+    try {
+      await navigator.share({
+        files: [new File([f.blob], f.fileName, { type: f.type })],
+        title: f.fileName
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // user closed the share sheet
+      this.showToast('Sharing is not available, downloading instead');
+      this.downloadExport();
+    }
+  }
+
+  downloadExport() {
+    const f = this._exportFile;
+    if (f) this.fieldTools._downloadBlob(f.blob, f.fileName);
+  }
+
+  /* ---------------- GPS info panel ---------------- */
+
+  setHudOpen(open) {
+    this._hudOpen = !!open;
+    try { localStorage.setItem('terania_geopdf_hud_open', open ? '1' : '0'); } catch (e) { /* ignore */ }
+    this._applyHudState();
+  }
+
+  toggleHud() {
+    if (!this.geoData) return;
+    this.setHudOpen(!this._hudOpen);
+  }
+
+  _applyHudState() {
+    const show = !!(this.geoData && this._hudOpen);
+    this.el.telemetryHud.classList.toggle('active', show);
+    this.el.btnToggleHud.classList.toggle('active', show);
+    this.el.btnToggleHud.setAttribute('aria-pressed', show ? 'true' : 'false');
+    this.el.btnToggleHud.title = show ? 'Hide GPS Info' : 'Show GPS Info';
+    this._updateHudOffset();
+  }
+
+  /** Lift the Drop Pin button above the GPS panel while the panel is open */
+  _updateHudOffset() {
+    const hud = this.el.telemetryHud;
+    let h = 0;
+    if (hud.classList.contains('active')) {
+      // Only lift it when the panel actually runs under the button (phones / narrow windows)
+      const hudRight = hud.getBoundingClientRect().right;
+      const fabLeft = this.el.btnDropPin.getBoundingClientRect().left;
+      if (hudRight > fabLeft - 8) h = hud.offsetHeight;
+    }
+    document.documentElement.style.setProperty('--hud-offset', h ? `${h + 12}px` : '0px');
   }
 
   /**

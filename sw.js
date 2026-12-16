@@ -1,5 +1,5 @@
 // Service Worker for Terania GeoPDF Field Navigator PWA
-const CACHE_NAME = 'terania-geopdf-v2.4';
+const CACHE_NAME = 'terania-geopdf-v2.5';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -21,6 +21,7 @@ const ASSETS_TO_CACHE = [
   './assets/icons/apple-touch-icon.png',
   './js/pdf-renderer.js',
   './js/field-tools.js',
+  './js/pin-media.js',
   './js/app.js',
   './assets/vendor/leaflet.js',
   './assets/vendor/leaflet.css',

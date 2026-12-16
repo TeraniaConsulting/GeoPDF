@@ -87,6 +87,8 @@
         <div id="plan-canvas-wrapper">
           <canvas id="plan-canvas"></canvas>
         </div>
+        <!-- Field pins (outside the zoomed wrapper so they keep a constant size) -->
+        <div id="plan-pins-layer"></div>
         <!-- GPS navigation arrow (outside the zoomed wrapper so it keeps a constant size) -->
         <div id="plan-gps-marker">
           <div class="nav-arrow no-heading" id="plan-nav-arrow">
@@ -126,7 +128,16 @@
         <button class="floating-btn" id="btn-measure-tool" title="Measure Distance & Bearing">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4z"></path><line x1="9.5" y1="5.5" x2="12.5" y2="8.5"></line><line x1="13.5" y1="9.5" x2="16.5" y2="12.5"></line><line x1="5.5" y1="9.5" x2="8.5" y2="12.5"></line></svg>
         </button>
+        <button class="floating-btn" id="btn-toggle-hud" title="Show GPS Info" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7 9 3 5 7l4 4"></path><path d="m17 11 4 4-4 4-4-4"></path><path d="m8 12 4 4 6-6-4-4Z"></path><path d="m16 8 3-3"></path><path d="M9 21a6 6 0 0 0-6-6"></path></svg>
+        </button>
       </div>
+
+      <!-- Dedicated Drop Pin button (bottom right) -->
+      <button class="drop-pin-fab" id="btn-drop-pin" title="Drop a pin at your location" style="display: none;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+        <span>Drop Pin</span>
+      </button>
 
       <!-- Basemap attribution (text is set by the active provider) -->
       <div class="map-attribution" id="map-attribution" aria-live="polite"></div>
@@ -164,7 +175,12 @@
       <div class="telemetry-hud" id="telemetry-hud">
         <div class="hud-top-bar">
           <div class="hud-plan-title" id="hud-plan-name">Lismore Cadastre DCDB</div>
-          <div class="hud-crs-tag" id="hud-crs-tag">GDA2020 / MGA Zone 56</div>
+          <div class="hud-top-right">
+            <div class="hud-crs-tag" id="hud-crs-tag">GDA2020 / MGA Zone 56</div>
+            <button class="hud-close-btn" id="btn-hud-close" title="Hide GPS info" aria-label="Hide GPS info">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          </div>
         </div>
 
         <div class="telemetry-grid">
@@ -190,10 +206,6 @@
           <button class="hud-action-btn" id="btn-hud-copy-coords">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             Copy Coords
-          </button>
-          <button class="hud-action-btn" id="btn-hud-add-waypoint">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-            Drop Pin
           </button>
           <button class="hud-action-btn" id="btn-hud-simulate">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -268,15 +280,14 @@
       </div>
       <div class="drawer-body">
         <div id="waypoints-list-container">
-          <p style="color: var(--color-neutral); font-size: 0.9rem; text-align: center; margin-top: 2rem;">No waypoints recorded yet. Tap "Drop Pin" to save a site feature or inspection mark.</p>
+          <p style="color: var(--color-neutral); font-size: 0.9rem; text-align: center; margin-top: 2rem;">No pins recorded yet. Tap "Drop Pin" to save a site feature or inspection mark.</p>
         </div>
       </div>
       <div class="drawer-footer">
-        <button class="btn btn-primary" id="btn-export-geojson" style="flex: 1; font-size: 0.85rem;">
-          Export GeoJSON
-        </button>
-        <button class="btn btn-secondary" id="btn-export-csv" style="flex: 1; font-size: 0.85rem;">
-          Export CSV
+        <div class="drawer-summary" id="lbl-pin-summary">No pins yet</div>
+        <button class="btn btn-primary" id="btn-open-export" style="font-size: 0.85rem;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          Export Pins
         </button>
       </div>
     </div>
@@ -307,7 +318,8 @@
     <!-- Add Waypoint Modal Dialog -->
     <div class="modal-overlay" id="modal-waypoint">
       <div class="modal-box">
-        <h3 style="color: var(--color-primary-dark); margin-bottom: 1rem;">Add Site Waypoint</h3>
+        <h3 style="color: var(--color-primary-dark); margin-bottom: 0.35rem;">Drop Pin</h3>
+        <div class="pin-location-line" id="lbl-pin-location">At your location</div>
         <form id="form-waypoint" onsubmit="event.preventDefault();">
           <div class="form-group">
             <label class="form-label" for="input-wp-name">Point Name / ID *</label>
@@ -325,13 +337,108 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="input-wp-notes">Notes / Observations</label>
-            <textarea id="input-wp-notes" class="form-input" rows="3" placeholder="Condition, depth, reference marks..."></textarea>
+            <textarea id="input-wp-notes" class="form-input" rows="2" placeholder="Condition, depth, reference marks..."></textarea>
           </div>
-          <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.5rem;">
+          <div class="form-group">
+            <span class="form-label">Photos</span>
+            <div class="photo-strip" id="wp-photo-strip"></div>
+            <div class="photo-buttons">
+              <button type="button" class="btn btn-outline photo-btn" id="btn-wp-take-photo">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                Take Photo
+              </button>
+              <button type="button" class="btn btn-outline photo-btn" id="btn-wp-choose-photo">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                From Gallery
+              </button>
+            </div>
+          </div>
+          <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.25rem;">
             <button type="button" class="btn btn-outline" id="btn-cancel-waypoint" style="color: var(--color-dark); border-color: var(--color-border);">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-save-waypoint">Save Waypoint</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-waypoint">Save Pin</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Hidden photo inputs: camera (opens the camera directly) and gallery -->
+    <input type="file" id="input-photo-camera" accept="image/*" capture="environment" style="display: none;">
+    <input type="file" id="input-photo-gallery" accept="image/*" multiple style="display: none;">
+
+    <!-- Pin Details Modal -->
+    <div class="modal-overlay" id="modal-pin">
+      <div class="modal-box">
+        <div class="pin-detail-head">
+          <div>
+            <h3 id="pin-detail-name" style="color: var(--color-primary-dark);">Pin</h3>
+            <span class="waypoint-cat" id="pin-detail-cat">General</span>
+          </div>
+          <button type="button" class="btn-icon-only modal-x" id="btn-close-pin" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="pin-detail-meta" id="pin-detail-meta"></div>
+        <div class="photo-strip large" id="pin-detail-photos"></div>
+        <div class="photo-buttons">
+          <button type="button" class="btn btn-outline photo-btn" id="btn-pin-take-photo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            Take Photo
+          </button>
+          <button type="button" class="btn btn-outline photo-btn" id="btn-pin-choose-photo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            From Gallery
+          </button>
+        </div>
+        <div class="pin-detail-actions">
+          <button type="button" class="btn btn-outline btn-danger-outline" id="btn-pin-delete">Delete Pin</button>
+          <button type="button" class="btn btn-primary" id="btn-pin-zoom">Show on Map</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export Pins Modal -->
+    <div class="modal-overlay" id="modal-export">
+      <div class="modal-box">
+        <div class="pin-detail-head">
+          <h3 style="color: var(--color-primary-dark);">Export Pins</h3>
+          <button type="button" class="btn-icon-only modal-x" id="btn-close-export" aria-label="Close">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <p class="export-summary" id="lbl-export-summary">0 pins</p>
+        <div id="export-choices">
+          <button type="button" class="export-option" data-format="kmz">
+            <span class="export-option-title">Google Earth (KMZ)</span>
+            <span class="export-option-text">One file with every pin and its photos. Tap a pin in Google Earth to see its notes and photos. Easiest to email or send to a client.</span>
+          </button>
+          <button type="button" class="export-option" data-format="zip">
+            <span class="export-option-title">GIS &amp; Excel package (ZIP)</span>
+            <span class="export-option-text">CSV with MGA coordinates, GeoJSON and KML, plus a photos folder. Photos are named by pin and carry the pin's GPS position. Best for QGIS, ArcGIS and reports.</span>
+          </button>
+          <button type="button" class="export-option compact" data-format="csv">
+            <span class="export-option-title">CSV only (no photos)</span>
+          </button>
+        </div>
+        <div class="export-ready" id="export-ready" style="display: none;">
+          <div class="export-file" id="lbl-export-file">file.kmz</div>
+          <div class="export-ready-buttons">
+            <button type="button" class="btn btn-primary" id="btn-export-share">Share / Save</button>
+            <button type="button" class="btn btn-outline" id="btn-export-download" style="color: var(--color-dark); border-color: var(--color-border);">Download</button>
+          </div>
+          <button type="button" class="export-back" id="btn-export-back">Choose another format</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-screen Photo Viewer -->
+    <div class="photo-viewer" id="photo-viewer">
+      <img id="photo-viewer-img" alt="Pin photo">
+      <div class="photo-viewer-bar">
+        <span id="photo-viewer-caption"></span>
+        <div class="photo-viewer-actions">
+          <button type="button" class="photo-viewer-btn danger" id="btn-photo-delete">Delete</button>
+          <button type="button" class="photo-viewer-btn" id="btn-photo-close">Close</button>
+        </div>
       </div>
     </div>
 
@@ -368,6 +475,7 @@
   <script src="js/nav-smoother.js"></script>
   <script src="js/pdf-renderer.js"></script>
   <script src="js/field-tools.js"></script>
+  <script src="js/pin-media.js"></script>
   <script src="js/app.js"></script>
 
   <!-- Service Worker Registration -->

@@ -28,7 +28,9 @@ Designed with Terania corporate branding and full **offline capability** for rem
   - "Follow Me" camera tracking mode.
   - Proximity warning banner calculating ground distance and bearing to the site when approaching from outside the boundary.
 - **Field Survey Tools**:
-  - **Waypoints / Pins**: Drop pins with names, categories (Boundary Peg, Control Point, Pipe/Pit, Hazard), and notes. Export all waypoints as **GeoJSON** or **CSV**.
+  - **Pins with photos**: A dedicated **Drop Pin** button saves your GPS position (or tap the map and choose *Drop pin here*) with a name, category and notes. Add photos from the camera or gallery; they're stored on the device (IndexedDB) and shown on the pin.
+  - **Export**: **KMZ** (pins and photos in one file for Google Earth), a **GIS & Excel ZIP** (CSV with MGA coordinates, GeoJSON, KML and a `photos/` folder; every photo is geotagged with the pin's position in its EXIF), or **CSV only**. On phones the file can go straight to the share sheet (email, Teams, Files).
+  - **GPS info panel**: hidden by default to keep the map clear; open it from the GPS button on the right or by tapping the GPS status in the header.
   - **Ground Distance & Bearing Measurement**: Tap two or more points on the plan to measure true ground distances in meters and azimuth bearing in degrees.
   - **Coordinate Inspector**: Tap anywhere on the plan to inspect its exact Latitude, Longitude, Easting, and Northing.
   - **Simulated Walk**: Test GPS tracking from an office PC with a built-in walk simulation across the site plan.
@@ -131,6 +133,7 @@ geopdf/
 │   ├── declination.js      # WMM2025 magnetic declination (magnetic -> true north)
 │   ├── pdf-renderer.js     # High-DPI Mozilla PDF.js rendering pipeline
 │   ├── field-tools.js      # Waypoints, measurement & coordinate inspector
+│   ├── pin-media.js        # Pin photos (IndexedDB), EXIF geotags, KMZ / ZIP export
 │   └── app.js              # Application controller & UI management
 ├── sample/
 │   └── testdcdb_MGA56.pdf  # Verified sample GeoPDF (Lismore DCDB)
