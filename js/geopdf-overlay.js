@@ -104,6 +104,56 @@
     };
   }
 
+  /**
+   * Make the white paper of a rendered sheet see-through while keeping the
+   * linework solid ("colour to alpha" from white). t is the opacity left on
+   * pure white: 1 = unchanged, 0 = fully transparent. Anti-aliased edges and
+   * light colours keep their look when laid over white, and yellow/cyan lines
+   * stay solid because each pixel's alpha comes from its darkest channel.
+   */
+  function whiteToAlpha(src, dst, t) {
+    const s = src.data;
+    const d = dst.data;
+    const k = 255 * (1 - t);
+    for (let i = 0; i < s.length; i += 4) {
+      const r = s[i], g = s[i + 1], b = s[i + 2];
+      const m = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const a = (255 - m) / 255;                 // how much ink is in this pixel
+      const A = a + (1 - a) * t;                 // resulting alpha
+      if (A <= 0.002) { d[i + 3] = 0; continue; }
+      const w = (1 - a) * k;                     // amount of white removed
+      d[i] = (r - w) / A;
+      d[i + 1] = (g - w) / A;
+      d[i + 2] = (b - w) / A;
+      d[i + 3] = A * s[i + 3];
+    }
+  }
+
+  function processedCanvas(origData, t) {
+    const c = document.createElement('canvas');
+    c.width = origData.width;
+    c.height = origData.height;
+    const ctx = c.getContext('2d');
+    const out = ctx.createImageData(origData.width, origData.height);
+    whiteToAlpha(origData, out, t);
+    ctx.putImageData(out, 0, 0);
+    return c;
+  }
+
+  function readPixels(canvas) {
+    try {
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function swapElement(oldEl, newEl) {
+    newEl.className = oldEl.className;
+    newEl.style.cssText = oldEl.style.cssText;
+    if (oldEl.parentNode) oldEl.parentNode.replaceChild(newEl, oldEl);
+  }
+
   const GeoPDFOverlay = L.Layer.extend({
     options: {
       opacity: 1,
@@ -116,6 +166,8 @@
       pageWidth: 0,
       pageHeight: 0,
       filter: 'none',
+      bgOpacity: 1,          // opacity of the sheet's white background (1 = as printed)
+      sourceCanvas: null,    // full-page raster, used to make the white see-through
       detailDebounce: 220,
       maxDetailPixels: 10000000,
       maxDetailDimension: 8192
@@ -166,7 +218,10 @@
       // the composite once (otherwise the base + detail crop would darken
       // each other where they overlap).
       if (!this._container) this._initContainer();
-      if (!this._base) this._initImage();
+      if (!this._base) {
+        this._initImage();
+        if (this.options.bgOpacity < 0.999) this._applyBgToBase();
+      }
       if (this._base.el.parentNode !== this._container) {
         this._container.appendChild(this._base.el);
       }
@@ -219,6 +274,54 @@
     setFilter(filter) {
       this.options.filter = filter || 'none';
       if (this._container) this._container.style.filter = this.options.filter;
+    },
+
+    /**
+     * Opacity of the sheet's white background only (linework stays solid).
+     * @param {number} t 0..1
+     */
+    setBgOpacity(t) {
+      this.options.bgOpacity = Math.max(0, Math.min(1, t));
+      this._applyBgToBase();
+      this._applyBgToDetail();
+    },
+
+    _applyBgToBase() {
+      if (!this._base) return;
+      const t = this.options.bgOpacity;
+      if (t >= 0.999) {
+        if (this._baseImg && this._base.el !== this._baseImg) {
+          swapElement(this._base.el, this._baseImg);
+          this._base.el = this._baseImg;
+        }
+        return;
+      }
+      if (!this._baseOrig) {
+        if (!this.options.sourceCanvas) return;
+        this._baseOrig = readPixels(this.options.sourceCanvas);
+        if (!this._baseOrig) return;
+      }
+      if (!this._baseImg) this._baseImg = this._base.el;
+      const c = processedCanvas(this._baseOrig, t);
+      swapElement(this._base.el, c);
+      this._base.el = c;
+    },
+
+    _applyBgToDetail() {
+      const det = this._detail;
+      if (!det) return;
+      const t = this.options.bgOpacity;
+      if (!det.orig) {
+        if (t >= 0.999) return;
+        det.orig = readPixels(det.el);
+        det.origEl = det.el;
+        if (!det.orig) return;
+      }
+      const next = t >= 0.999 ? det.origEl : processedCanvas(det.orig, t);
+      if (next !== det.el) {
+        swapElement(det.el, next);
+        det.el = next;
+      }
       return this;
     },
 
@@ -557,6 +660,7 @@
       };
 
       if (this._container) this._container.appendChild(canvas);
+      if (this.options.bgOpacity < 0.999) this._applyBgToDetail();
       this._applyMatrix(this._detail, null, null);
     },
 

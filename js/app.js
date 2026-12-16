@@ -35,6 +35,7 @@ class TeraniaGeoApp {
     this.currentPosition = null;
     this.followMe = true;
     this.pdfOpacity = 0.85;
+    this.pdfBgOpacity = 1;      // white paper of the sheet (map view only)
     this.invertColors = false;
 
     // Leaflet Instances
@@ -75,6 +76,8 @@ class TeraniaGeoApp {
 
     this.isMeasuring = false;
     this.measureLayer = null;
+    this.measurePts = [];
+    this._measureSum = null;
 
     // Site Code State
     this.currentSiteCode = null;
@@ -127,9 +130,19 @@ class TeraniaGeoApp {
       btnFitExtent: document.getElementById('btn-fit-extent'),
       btnToggleLayers: document.getElementById('btn-toggle-layers'),
       btnMeasureTool: document.getElementById('btn-measure-tool'),
+      measureBar: document.getElementById('measure-bar'),
+      lblMeasureTotal: document.getElementById('lbl-measure-total'),
+      lblMeasureSub: document.getElementById('lbl-measure-sub'),
+      btnMeasureMyPos: document.getElementById('btn-measure-mypos'),
+      btnMeasureUndo: document.getElementById('btn-measure-undo'),
+      btnMeasureClear: document.getElementById('btn-measure-clear'),
+      btnMeasureDone: document.getElementById('btn-measure-done'),
+      planMeasureLayer: document.getElementById('plan-measure-layer'),
       layerCard: document.getElementById('layer-card'),
       sliderOpacity: document.getElementById('slider-opacity'),
       lblOpacityVal: document.getElementById('lbl-opacity-val'),
+      sliderBgOpacity: document.getElementById('slider-bg-opacity'),
+      lblBgOpacityVal: document.getElementById('lbl-bg-opacity-val'),
       selectBasemap: document.getElementById('select-basemap'),
       mapAttribution: document.getElementById('map-attribution'),
       chkInvertColors: document.getElementById('chk-invert-colors'),
@@ -294,9 +307,17 @@ class TeraniaGeoApp {
     this.el.btnLocateMe.addEventListener('click', () => this.centerOnUser());
     this.el.btnFollowMe.addEventListener('click', () => this.toggleFollowMe());
     this.el.btnFitExtent.addEventListener('click', () => this.fitToGeoPDFExtent());
-    this.el.btnToggleLayers.addEventListener('click', () => {
-      this.el.layerCard.classList.toggle('active');
-    });
+    this.el.btnToggleLayers.addEventListener('click', () => this.setLayerCardOpen(!this.el.layerCard.classList.contains('active')));
+    document.getElementById('btn-close-layers').addEventListener('click', () => this.setLayerCardOpen(false));
+    // Tapping the map or plan also closes the settings card
+    ['mapContainer', 'planContainer'].forEach(k => this.el[k].addEventListener('pointerdown', () => {
+      if (this.el.layerCard.classList.contains('active')) this.setLayerCardOpen(false);
+    }));
+    // Close (X) buttons on dialogs
+    document.querySelectorAll('.popup-close[data-close]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.close === 'modal-waypoint') this.closeWaypointModal();
+      else document.getElementById(b.dataset.close).classList.remove('active');
+    }));
 
     // Opacity Slider & Basemap Switcher
     this.el.sliderOpacity.addEventListener('input', e => {
@@ -305,6 +326,23 @@ class TeraniaGeoApp {
       if (this.pdfOverlay) {
         this.pdfOverlay.setOpacity(this.pdfOpacity);
       }
+    });
+
+    // White background of the sheet: reprocessing the raster takes a moment on
+    // big sheets, so update at most every 120 ms while dragging
+    this.el.sliderBgOpacity.addEventListener('input', e => {
+      this.pdfBgOpacity = e.target.value / 100;
+      this.el.lblBgOpacityVal.textContent = `${e.target.value}%`;
+      if (this._bgTimer) return;
+      this._bgTimer = setTimeout(() => {
+        this._bgTimer = null;
+        if (this.pdfOverlay) this.pdfOverlay.setBgOpacity(this.pdfBgOpacity);
+      }, 120);
+    });
+    this.el.sliderBgOpacity.addEventListener('change', () => {
+      clearTimeout(this._bgTimer);
+      this._bgTimer = null;
+      if (this.pdfOverlay) this.pdfOverlay.setBgOpacity(this.pdfBgOpacity);
     });
 
     this.el.selectBasemap.addEventListener('change', e => {
@@ -318,6 +356,17 @@ class TeraniaGeoApp {
 
     // Measurement Tool
     this.el.btnMeasureTool.addEventListener('click', () => this.toggleMeasurement());
+    this.el.btnMeasureDone.addEventListener('click', () => this.stopMeasurement());
+    this.el.btnMeasureUndo.addEventListener('click', () => this.undoMeasurePoint());
+    this.el.btnMeasureClear.addEventListener('click', () => this.clearMeasure());
+    this.el.btnMeasureMyPos.addEventListener('click', () => this.addMeasureMyLocation());
+    document.addEventListener('keydown', e => {
+      if (!this.isMeasuring) return;
+      if (e.key === 'Escape') this.stopMeasurement();
+      else if ((e.key === 'z' && (e.ctrlKey || e.metaKey)) || e.key === 'Backspace') {
+        if (!/input|textarea|select/i.test((e.target && e.target.tagName) || '')) { e.preventDefault(); this.undoMeasurePoint(); }
+      }
+    });
 
     // HUD Actions
     this.el.btnHudCopyCoords.addEventListener('click', () => this.copyCoordinates());
@@ -753,6 +802,8 @@ class TeraniaGeoApp {
       pageWidth: this._pageWidthPts,
       pageHeight: this._pageHeightPts,
       opacity: this.pdfOpacity,
+      bgOpacity: this.pdfBgOpacity,
+      sourceCanvas: renderRes.canvas,
       filter: this._pdfFilterStyle(),
       fetchCrop: (rect, scale) => this._renderPdfCrop(rect, scale)
     }).addTo(this.leafletMap);
@@ -1032,6 +1083,7 @@ class TeraniaGeoApp {
   _updatePlanTransform() {
     this.el.planCanvasWrapper.style.transform = `translate3d(${this.planPanX}px, ${this.planPanY}px, 0) scale(${this.planScale})`;
     this._positionPlanPins();
+    if (this._measureSum && this._measureSum.pts.length) this._renderPlanMeasure();
     this._schedulePlanDetailRender();
   }
 
@@ -1278,6 +1330,7 @@ class TeraniaGeoApp {
       this.fitPlanToScreen();
     }
     this._updateAttribution();
+    if (this.isMeasuring || (this.measurePts && this.measurePts.length)) this.renderMeasure();
   }
 
   /**
@@ -1992,6 +2045,11 @@ class TeraniaGeoApp {
   async openPinDetails(id) {
     const w = this.fieldTools.getWaypoint(id);
     if (!w) return;
+    // While measuring, tapping a pin measures to it (snaps to the pin)
+    if (this.isMeasuring) {
+      this.addMeasurePoint({ lat: w.lat, lon: w.lon });
+      return;
+    }
     this._openPinId = id;
     const esc = TeraniaGeoApp.esc;
 
@@ -2245,43 +2303,224 @@ class TeraniaGeoApp {
     document.documentElement.style.setProperty('--hud-offset', h ? `${h + 12}px` : '0px');
   }
 
-  /**
-   * Measurement Tool Toggle
-   */
-  toggleMeasurement() {
-    this.isMeasuring = !this.isMeasuring;
-    this.el.btnMeasureTool.classList.toggle('active', this.isMeasuring);
+  /* ======================================================================
+   * Measure tool: tap points on the map or plan; labels on every segment;
+   * a bar with the total, Undo, Clear and Done (easy to stop on a phone)
+   * ====================================================================== */
 
-    if (this.isMeasuring) {
-      this.fieldTools.startMeasurement();
-      if (!this.measureLayer && this.leafletMap) {
-        this.measureLayer = L.layerGroup().addTo(this.leafletMap);
-      }
-      this.measureLayer.clearLayers();
-      this.showToast('Measure Tool: Click two or more points on the map');
-    } else {
-      this.fieldTools.stopMeasurement();
-      if (this.measureLayer) this.measureLayer.clearLayers();
-      this.showToast('Measure Tool Stopped');
-    }
+  setLayerCardOpen(open) {
+    this.el.layerCard.classList.toggle('active', open);
+    this.el.btnToggleLayers.classList.toggle('active', open);
+  }
+
+  toggleMeasurement() {
+    if (this.isMeasuring) this.stopMeasurement();
+    else this.startMeasurement();
+  }
+
+  startMeasurement() {
+    if (!this.geoData) return;
+    this.isMeasuring = true;
+    this.measurePts = [];
+    this.el.btnMeasureTool.classList.add('active');
+    this.el.measureBar.classList.add('active');
+    document.body.classList.add('measuring');
+    // Following would slide the map away from the points being tapped
+    this.setFollowMe(false);
+    if (this.leafletMap) this.leafletMap.closePopup();
+    this.setLayerCardOpen(false);
+    this.renderMeasure();
+  }
+
+  stopMeasurement() {
+    this.isMeasuring = false;
+    this.measurePts = [];
+    this.el.btnMeasureTool.classList.remove('active');
+    this.el.measureBar.classList.remove('active');
+    document.body.classList.remove('measuring');
+    this.renderMeasure();
   }
 
   addMeasurePoint(latlng) {
-    const summary = this.fieldTools.addMeasurePoint(latlng);
+    const lat = latlng.lat;
+    const lon = latlng.lng !== undefined ? latlng.lng : latlng.lon;
+    if (typeof lat !== 'number' || typeof lon !== 'number') return;
+    this.measurePts.push({ lat, lon });
+    this.renderMeasure();
+  }
 
-    if (this.measureLayer) {
-      L.circleMarker(latlng, { radius: 5, color: '#ff4757', fillColor: '#ffffff', fillOpacity: 1 }).addTo(this.measureLayer);
+  addMeasureMyLocation() {
+    const s = this.navState && this.navState.lat !== null ? this.navState : this.currentPosition;
+    if (!s) {
+      this.showToast('No GPS position yet');
+      return;
+    }
+    this.addMeasurePoint({ lat: s.lat, lon: s.lon });
+  }
 
-      if (this.fieldTools.measurePoints.length >= 2) {
-        const pts = this.fieldTools.measurePoints.map(p => [p.lat, p.lon || p.lng]);
-        L.polyline(pts, { color: '#ff4757', weight: 3, dashArray: '6, 6' }).addTo(this.measureLayer);
+  undoMeasurePoint() {
+    this.measurePts.pop();
+    this.renderMeasure();
+  }
+
+  clearMeasure() {
+    this.measurePts = [];
+    this.renderMeasure();
+  }
+
+  /** Grid (MGA) distance and bearing when the plan has a projected CRS, else on the ellipsoid */
+  _measureSegment(a, b) {
+    const gt = this.geoTransform;
+    if (gt) {
+      const g1 = gt.toGrid(a.lat, a.lon);
+      const g2 = gt.toGrid(b.lat, b.lon);
+      if (g1.crs !== 'WGS84 Lat/Lon' && Math.abs(g1.easting) > 1000) {
+        const dE = g2.easting - g1.easting;
+        const dN = g2.northing - g1.northing;
+        return {
+          distance: Math.hypot(dE, dN),
+          bearing: (Math.atan2(dE, dN) * 180 / Math.PI + 360) % 360,
+          grid: true
+        };
+      }
+      return {
+        distance: gt.calculateDistance(a.lat, a.lon, b.lat, b.lon),
+        bearing: gt.calculateBearing(a.lat, a.lon, b.lat, b.lon),
+        grid: false
+      };
+    }
+    return { distance: 0, bearing: 0, grid: false };
+  }
+
+  static fmtDistance(m) {
+    if (m >= 1000) return `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km`;
+    if (m >= 100) return `${m.toFixed(1)} m`;
+    return `${m.toFixed(2)} m`;
+  }
+
+  /** Bearing as degrees and minutes, the way it reads on survey plans */
+  static fmtBearing(deg) {
+    let d = Math.floor(deg);
+    let m = Math.round((deg - d) * 60);
+    if (m === 60) { d = (d + 1) % 360; m = 0; }
+    return `${String(d).padStart(3, '0')}°${String(m).padStart(2, '0')}'`;
+  }
+
+  _measureSummary() {
+    const pts = this.measurePts || [];
+    const segs = [];
+    let total = 0;
+    let grid = false;
+    for (let i = 1; i < pts.length; i++) {
+      const s = this._measureSegment(pts[i - 1], pts[i]);
+      grid = s.grid;
+      total += s.distance;
+      segs.push(Object.assign({ a: pts[i - 1], b: pts[i] }, s));
+    }
+    return { pts, segs, total, grid };
+  }
+
+  renderMeasure() {
+    const sum = this._measureSummary();
+    this._measureSum = sum;
+
+    // --- Bar ---
+    if (this.isMeasuring) {
+      const n = sum.pts.length;
+      if (n === 0) {
+        this.el.lblMeasureTotal.textContent = 'Tap the start point';
+        this.el.lblMeasureSub.textContent = this.viewMode === 'plan' ? 'Tap on the plan to add points' : 'Tap on the map to add points';
+      } else if (n === 1) {
+        this.el.lblMeasureTotal.textContent = 'Tap the next point';
+        this.el.lblMeasureSub.textContent = '1 point';
+      } else {
+        const last = sum.segs[sum.segs.length - 1];
+        this.el.lblMeasureTotal.textContent = TeraniaGeoApp.fmtDistance(sum.total);
+        this.el.lblMeasureSub.textContent = sum.segs.length > 1
+          ? `${sum.segs.length} legs · last ${TeraniaGeoApp.fmtDistance(last.distance)} @ ${TeraniaGeoApp.fmtBearing(last.bearing)}${sum.grid ? ' grid' : ''}`
+          : `Bearing ${TeraniaGeoApp.fmtBearing(last.bearing)}${sum.grid ? ' (grid)' : ''} · ${this.geoTransform ? this.geoTransform.bearingToCompass(last.bearing) : ''}`;
+      }
+      this.el.btnMeasureUndo.disabled = n === 0;
+      this.el.btnMeasureClear.disabled = n === 0;
+    }
+
+    // --- Map view ---
+    if (this.leafletMap) {
+      if (!this.measureLayer) this.measureLayer = L.layerGroup().addTo(this.leafletMap);
+      this.measureLayer.clearLayers();
+      if (sum.pts.length) {
+        const ll = sum.pts.map(p => [p.lat, p.lon]);
+        if (ll.length > 1) {
+          L.polyline(ll, { color: '#ffffff', weight: 7, opacity: 0.9, interactive: false }).addTo(this.measureLayer);
+          L.polyline(ll, { color: '#e8590c', weight: 3.5, interactive: false }).addTo(this.measureLayer);
+        }
+        ll.forEach((p, i) => {
+          L.circleMarker(p, {
+            radius: i === 0 ? 7 : 6, color: '#ffffff', weight: 2.5,
+            fillColor: i === 0 ? '#143733' : '#e8590c', fillOpacity: 1, interactive: false
+          }).addTo(this.measureLayer);
+        });
+        sum.segs.forEach(s => {
+          L.marker([(s.a.lat + s.b.lat) / 2, (s.a.lon + s.b.lon) / 2], {
+            icon: L.divIcon({ className: 'measure-label-icon', html: `<span class="measure-label">${TeraniaGeoApp.fmtDistance(s.distance)}</span>`, iconSize: [0, 0] }),
+            interactive: false, keyboard: false
+          }).addTo(this.measureLayer);
+        });
+        if (sum.segs.length > 1) {
+          const end = sum.pts[sum.pts.length - 1];
+          L.marker([end.lat, end.lon], {
+            icon: L.divIcon({ className: 'measure-label-icon', html: `<span class="measure-label total">Total ${TeraniaGeoApp.fmtDistance(sum.total)}</span>`, iconSize: [0, 0] }),
+            interactive: false, keyboard: false, zIndexOffset: 100
+          }).addTo(this.measureLayer);
+        }
       }
     }
 
-    if (summary.totalDistance > 0) {
-      const seg = summary.segments[summary.segments.length - 1];
-      this.showToast(`Dist: ${summary.totalDistance.toFixed(2)} m (Seg: ${seg.distance.toFixed(1)} m, ${seg.bearing}° ${seg.bearingText})`);
+    // --- Plan view ---
+    this._renderPlanMeasure();
+  }
+
+  /** Plan view drawing: SVG in screen pixels, redrawn whenever the plan moves */
+  _renderPlanMeasure() {
+    const svg = this.el.planMeasureLayer;
+    if (!svg) return;
+    const sum = this._measureSum;
+    if (!sum || !sum.pts.length || !this.geoTransform) {
+      if (svg.firstChild) svg.innerHTML = '';
+      return;
     }
+    const rs = this.pdfRenderer.scale || 2.0;
+    const toScreen = p => {
+      const c = this.geoTransform.gpsToCanvas(p.lat, p.lon);
+      return c ? [this.planPanX + c.x * rs * this.planScale, this.planPanY + c.y * rs * this.planScale] : null;
+    };
+    const xy = sum.pts.map(toScreen);
+    if (xy.some(p => !p)) { svg.innerHTML = ''; return; }
+
+    const line = xy.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    let html = '';
+    if (xy.length > 1) {
+      html += `<polyline points="${line}" fill="none" stroke="#ffffff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity="0.9"/>`;
+      html += `<polyline points="${line}" fill="none" stroke="#e8590c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    xy.forEach((p, i) => {
+      html += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === 0 ? 7 : 6}" fill="${i === 0 ? '#143733' : '#e8590c'}" stroke="#ffffff" stroke-width="2.5"/>`;
+    });
+    const label = (x, y, text, total) => {
+      const w = text.length * 7.4 + 14;
+      return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
+        <rect x="${(-w / 2).toFixed(1)}" y="-12" width="${w.toFixed(1)}" height="24" rx="3" fill="${total ? '#143733' : '#ffffff'}" stroke="${total ? '#143733' : '#e8590c'}" stroke-width="1.5"/>
+        <text x="0" y="4.5" text-anchor="middle" font-size="13" font-weight="700" fill="${total ? '#ffffff' : '#111111'}">${text}</text></g>`;
+    };
+    sum.segs.forEach((s, i) => {
+      const a = xy[i], b = xy[i + 1];
+      html += label((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, TeraniaGeoApp.fmtDistance(s.distance), false);
+    });
+    if (sum.segs.length > 1) {
+      const e = xy[xy.length - 1];
+      html += label(e[0], e[1] - 26, `Total ${TeraniaGeoApp.fmtDistance(sum.total)}`, true);
+    }
+    svg.innerHTML = html;
   }
 
   /**

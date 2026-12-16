@@ -87,6 +87,8 @@
         <div id="plan-canvas-wrapper">
           <canvas id="plan-canvas"></canvas>
         </div>
+        <!-- Measure tool drawing (screen pixels, redrawn as the plan moves) -->
+        <svg id="plan-measure-layer" aria-hidden="true"></svg>
         <!-- Field pins (outside the zoomed wrapper so they keep a constant size) -->
         <div id="plan-pins-layer"></div>
         <!-- GPS navigation arrow (outside the zoomed wrapper so it keeps a constant size) -->
@@ -133,6 +135,26 @@
         </button>
       </div>
 
+      <!-- Measure tool bar -->
+      <div class="measure-bar" id="measure-bar" role="region" aria-label="Measure">
+        <div class="measure-readout">
+          <span class="measure-total" id="lbl-measure-total">Tap the start point</span>
+          <span class="measure-sub" id="lbl-measure-sub">Tap on the map to add points</span>
+        </div>
+        <div class="measure-actions">
+          <button type="button" class="measure-btn icon" id="btn-measure-mypos" title="Add my location as a point" aria-label="Add my location">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle><line x1="12" y1="1" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="23"></line><line x1="1" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="23" y2="12"></line></svg>
+          </button>
+          <button type="button" class="measure-btn icon" id="btn-measure-undo" title="Undo last point" aria-label="Undo last point">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>
+          </button>
+          <button type="button" class="measure-btn icon" id="btn-measure-clear" title="Clear all points" aria-label="Clear all points">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+          </button>
+          <button type="button" class="measure-btn done" id="btn-measure-done">Done</button>
+        </div>
+      </div>
+
       <!-- Dedicated Drop Pin button (bottom right) -->
       <button class="drop-pin-fab" id="btn-drop-pin" title="Drop a pin at your location" style="display: none;">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
@@ -144,6 +166,7 @@
 
       <!-- Layer & Opacity Control Card -->
       <div class="layer-card" id="layer-card">
+        <button type="button" class="popup-close" id="btn-close-layers" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         <h4>GeoPDF Overlay Settings</h4>
         <div class="slider-group">
           <div class="slider-header">
@@ -151,6 +174,14 @@
             <span id="lbl-opacity-val">85%</span>
           </div>
           <input type="range" id="slider-opacity" min="0" max="100" value="85">
+        </div>
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>White Background</span>
+            <span id="lbl-bg-opacity-val">100%</span>
+          </div>
+          <input type="range" id="slider-bg-opacity" min="0" max="100" value="100">
+          <div class="slider-hint">Lower it to see the map through the white paper while the linework stays solid.</div>
         </div>
         
         <h4>Basemap Style</h4>
@@ -299,6 +330,7 @@
     <!-- Site Code Modal Dialog -->
     <div class="modal-overlay" id="modal-site-code">
       <div class="modal-box">
+        <button type="button" class="popup-close" data-close="modal-site-code" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         <h3 style="color: var(--color-primary-dark); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
           Enter Site Code
@@ -322,6 +354,7 @@
     <!-- Add Waypoint Modal Dialog -->
     <div class="modal-overlay" id="modal-waypoint">
       <div class="modal-box">
+        <button type="button" class="popup-close" data-close="modal-waypoint" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         <h3 style="color: var(--color-primary-dark); margin-bottom: 0.35rem;">Drop Pin</h3>
         <div class="pin-location-line" id="lbl-pin-location">At your location</div>
         <form id="form-waypoint" onsubmit="event.preventDefault();">
@@ -449,6 +482,7 @@
     <!-- Plan Info Modal -->
     <div class="modal-overlay" id="modal-info">
       <div class="modal-box">
+        <button type="button" class="popup-close" data-close="modal-info" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
         <h3 style="color: var(--color-primary-dark); margin-bottom: 1rem;">GeoPDF Metadata</h3>
         <div id="info-content" style="font-size: 0.88rem; line-height: 1.6; max-height: 350px; overflow-y: auto;">
           <!-- Dynamically filled -->
